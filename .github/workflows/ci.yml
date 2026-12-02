@@ -23,3 +23,20 @@ jobs:
         run: |
           npm install --global azure-functions-core-tools@4
           func --version
+      - name: Run health integration test
+        env:
+          FUNCTIONS_WORKER_RUNTIME: node
+          AzureWebJobsSecretStorageType: files
+        run: |
+          func start --port 7071 > "$RUNNER_TEMP/functions.log" 2>&1 &
+          functions_pid=$!
+          trap 'kill "$functions_pid" 2>/dev/null || true' EXIT
+
+          if ! curl --fail --silent --retry 30 --retry-delay 2 \
+            --retry-all-errors --max-time 2 \
+            http://localhost:7071/api/health > /dev/null; then
+            cat "$RUNNER_TEMP/functions.log"
+            exit 1
+          fi
+
+          npm test
