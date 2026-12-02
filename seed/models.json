@@ -1,0 +1,14 @@
+[
+  {
+    "id": "dell-latitude-5440",
+    "brand": "Dell",
+    "model": "Latitude 5440",
+    "category": "Laptop"
+  },
+  {
+    "id": "apple-ipad-10",
+    "brand": "Apple",
+    "model": "iPad 10th Generation",
+    "category": "Tablet"
+  }
+]

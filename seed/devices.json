@@ -1,0 +1,17 @@
+[
+  {
+    "id": "dell-001",
+    "modelId": "dell-latitude-5440",
+    "status": "available"
+  },
+  {
+    "id": "dell-002",
+    "modelId": "dell-latitude-5440",
+    "status": "available"
+  },
+  {
+    "id": "ipad-001",
+    "modelId": "apple-ipad-10",
+    "status": "available"
+  }
+]
