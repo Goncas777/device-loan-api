@@ -19,3 +19,7 @@ jobs:
           node-version: "22"
       - run: npm ci
       - run: npm run build
+      - name: Install Azure Functions Core Tools
+        run: |
+          npm install --global azure-functions-core-tools@4
+          func --version
