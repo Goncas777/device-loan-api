@@ -15,16 +15,28 @@ const client = new CosmosClient({
   aadCredentials: new AzureCliCredential(),
 });
 const database = client.database(databaseName);
-const seedData = [
-  { containerName: "models", items: models },
-  { containerName: "devices", items: devices },
-];
+const modelsContainer = database.container("models");
 
-for (const { containerName, items } of seedData) {
-  const container = database.container(containerName);
+for (const model of models) {
+  await modelsContainer.items.upsert(model);
+  console.log(`Saved ${model.id} to models`);
+}
 
-  for (const item of items) {
-    await container.items.upsert(item);
-    console.log(`Saved ${item.id} to ${containerName}`);
+const loanStateContainer = database.container("loan-state");
+
+for (const device of devices) {
+  try {
+    await loanStateContainer.items.create({
+      ...device,
+      type: "device",
+      poolId: "main-campus",
+    });
+    console.log(`Created ${device.id} in loan-state`);
+  } catch (error) {
+    if (Number(error?.code) !== 409) {
+      throw error;
+    }
+
+    console.log(`Already exists: ${device.id}`);
   }
 }
