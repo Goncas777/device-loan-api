@@ -29,17 +29,24 @@ app.http("models", {
       .fetchAll();
 
     const { resources: availability } = await database
-      .container("devices")
-      .items.query<{ modelId: string; availableCount: number }>(`
+      .container("loan-state")
+      .items.query<{ modelId: string; availableCount: number }>(
+        `
         SELECT c.modelId, COUNT(1) AS availableCount
         FROM c
-        WHERE c.status = "available"
+        WHERE c.poolId = "main-campus"
+          AND c.type = "device"
+          AND c.status = "available"
         GROUP BY c.modelId
-      `)
+      `,
+      )
       .fetchAll();
 
     const countsByModel = new Map(
-      availability.map(({ modelId, availableCount }) => [modelId, availableCount]),
+      availability.map(({ modelId, availableCount }) => [
+        modelId,
+        availableCount,
+      ]),
     );
 
     return {
