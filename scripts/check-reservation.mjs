@@ -101,30 +101,17 @@ try {
     type: "device",
     status: "available",
   });
-  let studentConflictStatuses;
+  const duplicate = await reserveDevice(
+    container,
+    poolId,
+    ipadModelId,
+    "test-student",
+  );
 
-  try {
-    const duplicate = await reserveDevice(
-      container,
-      poolId,
-      ipadModelId,
-      "test-student",
-    );
-
-    assert.equal(duplicate.outcome, "rejected", JSON.stringify(duplicate));
-    studentConflictStatuses = duplicate.operationStatuses;
-  } catch (error) {
-    const failure = error.cause ?? error;
-    if (Number(failure.code) !== 409) {
-      throw error;
-    }
-
-    studentConflictStatuses = [409];
-  }
-
+  assert.equal(duplicate.outcome, "rejected", JSON.stringify(duplicate));
   assert.ok(
-    studentConflictStatuses.includes(409),
-    `Expected 409, got ${studentConflictStatuses.join(", ")}`,
+    duplicate.operationStatuses.includes(409),
+    `Expected 409, got ${duplicate.operationStatuses.join(", ")}`,
   );
 
   const { resource: ipad } = await container.item(ipadDeviceId, poolId).read();
