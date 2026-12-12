@@ -1,7 +1,36 @@
-import { app } from "@azure/functions";
+import { app, type InvocationContext } from "@azure/functions";
 import { readReservationModelId } from "../reservations/read-reservation-model-id";
 import { getCosmosDatabase } from "../data/cosmos-database";
 import { reserveDevice } from "../reservations/reserve-device";
+import { cancelReservation } from "../reservations/cancel-reservation";
+
+const poolId = "main-campus";
+const localStudentId = "http-test-student";
+
+function getLocalLoanState(context: InvocationContext) {
+  const enabled =
+    process.env.AZURE_FUNCTIONS_ENVIRONMENT === "Development" &&
+    process.env.RESERVATIONS_LOCAL_TEST === "1" &&
+    !process.env.WEBSITE_INSTANCE_ID;
+
+  if (!enabled) {
+    return {
+      status: 503,
+      jsonBody: { error: "Local reservation test is disabled" },
+    };
+  }
+
+  const database = getCosmosDatabase();
+  if (!database) {
+    context.error("COSMOS_ENDPOINT or COSMOS_DATABASE is missing.");
+    return {
+      status: 500,
+      jsonBody: { error: "Reservation service unavailable" },
+    };
+  }
+
+  return { container: database.container("loan-state") };
+}
 
 app.http("reservations", {
   methods: ["POST"],
@@ -21,33 +50,16 @@ app.http("reservations", {
       return { status: 400, jsonBody: { error: "modelId is required" } };
     }
 
-    const localTestEnabled =
-      process.env.AZURE_FUNCTIONS_ENVIRONMENT === "Development" &&
-      process.env.RESERVATIONS_LOCAL_TEST === "1" &&
-      !process.env.WEBSITE_INSTANCE_ID;
-
-    if (!localTestEnabled) {
-      return {
-        status: 503,
-        jsonBody: { error: "Local reservation test is disabled" },
-      };
-    }
-
-    const database = getCosmosDatabase();
-
-    if (!database) {
-      context.error("COSMOS_ENDPOINT or COSMOS_DATABASE is missing.");
-      return {
-        status: 500,
-        jsonBody: { error: "Reservation service unavailable" },
-      };
+    const state = getLocalLoanState(context);
+    if (!state.container) {
+      return state;
     }
 
     const result = await reserveDevice(
-      database.container("loan-state"),
-      "main-campus",
+      state.container,
+      poolId,
       modelId,
-      "http-test-student",
+      localStudentId,
     );
 
     if (result.outcome === "reserved") {
@@ -65,5 +77,36 @@ app.http("reservations", {
 
     context.error("Reservation batch failed", result.operationStatuses);
     return { status: 500, jsonBody: { error: "Reservation failed" } };
+  },
+});
+
+app.http("cancelReservation", {
+  methods: ["POST"],
+  route: "reservations/{id:guid}/cancel",
+  authLevel: "function",
+  handler: async (request, context) => {
+    const state = getLocalLoanState(context);
+    if (!state.container) {
+      return state;
+    }
+
+    const result = await cancelReservation(
+      state.container,
+      poolId,
+      request.params.id,
+      localStudentId,
+    );
+
+    if (result.outcome === "not-found") {
+      return { status: 404, jsonBody: { error: "Reservation not found" } };
+    }
+    if (result.outcome === "conflict") {
+      return {
+        status: 409,
+        jsonBody: { error: "Reservation cannot be cancelled" },
+      };
+    }
+
+    return { status: 204 };
   },
 });

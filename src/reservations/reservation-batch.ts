@@ -4,20 +4,21 @@ import type { createReservationRecord } from "./reservation";
 
 type ReservationRecord = ReturnType<typeof createReservationRecord>;
 
+export function activeStudentId(studentId: string): string {
+  const key = createHash("sha256").update(studentId).digest("hex");
+  return `active-student:${key}`;
+}
+
 export function buildReservationBatch(
   poolId: string,
   reservation: ReservationRecord,
   deviceEtag: string,
 ): OperationInput[] {
-  const studentKey = createHash("sha256")
-    .update(reservation.studentId)
-    .digest("hex");
-
   return [
     {
       operationType: "Create",
       resourceBody: {
-        id: `active-student:${studentKey}`,
+        id: activeStudentId(reservation.studentId),
         type: "active-student",
         poolId,
         studentId: reservation.studentId,
@@ -40,5 +41,46 @@ export function buildReservationBatch(
         poolId,
       },
     },
+  ];
+}
+
+type VersionedItem = { id: string; _etag: string };
+
+export function buildCancellationBatch(
+  reservation: VersionedItem,
+  device: VersionedItem,
+  marker: VersionedItem,
+  cancelledAt: string,
+): OperationInput[] {
+  return [
+    {
+      operationType: "Patch",
+      id: reservation.id,
+      ifMatch: reservation._etag,
+      resourceBody: {
+        operations: [
+          { op: "set", path: "/status", value: "cancelled" },
+          { op: "set", path: "/cancelledAt", value: cancelledAt },
+        ],
+      },
+    },
+    {
+      operationType: "Patch",
+      id: device.id,
+      ifMatch: device._etag,
+      resourceBody: {
+        operations: [{ op: "set", path: "/status", value: "available" }],
+      },
+    },
+    // Delete has no ifMatch in this SDK. Guard the marker in the same batch.
+    {
+      operationType: "Patch",
+      id: marker.id,
+      ifMatch: marker._etag,
+      resourceBody: {
+        operations: [{ op: "remove", path: "/reservationId" }],
+      },
+    },
+    { operationType: "Delete", id: marker.id },
   ];
 }
