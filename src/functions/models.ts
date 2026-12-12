@@ -1,27 +1,16 @@
-import { CosmosClient } from "@azure/cosmos";
 import { app } from "@azure/functions";
-import { AzureCliCredential } from "@azure/identity";
-
-let client: CosmosClient | undefined;
+import { getCosmosDatabase } from "../data/cosmos-database";
 
 app.http("models", {
   methods: ["GET"],
   authLevel: "anonymous",
   handler: async (_request, context) => {
-    const endpoint = process.env.COSMOS_ENDPOINT;
-    const databaseName = process.env.COSMOS_DATABASE;
+    const database = getCosmosDatabase();
 
-    if (!endpoint || !databaseName) {
+    if (!database) {
       context.error("COSMOS_ENDPOINT or COSMOS_DATABASE is missing.");
       return { status: 500, jsonBody: { error: "Catalogue unavailable" } };
     }
-
-    client ??= new CosmosClient({
-      endpoint,
-      aadCredentials: new AzureCliCredential(),
-    });
-
-    const database = client.database(databaseName);
 
     const { resources: models } = await database
       .container("models")
