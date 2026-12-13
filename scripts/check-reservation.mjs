@@ -5,10 +5,13 @@ import { AzureCliCredential } from "@azure/identity";
 import settings from "../local.settings.json" with { type: "json" };
 import { reserveDevice } from "../dist/src/reservations/reserve-device.js";
 import { cancelReservation } from "../dist/src/reservations/cancel-reservation.js";
+import { collectReservation } from "../dist/src/reservations/collect-reservation.js";
+import { calculateLoanDueDate } from "../dist/src/reservations/loan-due-date.js";
 import { findAvailableDevice } from "../dist/src/reservations/find-available-device.js";
 import { createReservationRecord } from "../dist/src/reservations/reservation.js";
 import {
   activeStudentId,
+  buildCollectionBatch,
   buildReservationBatch,
 } from "../dist/src/reservations/reservation-batch.js";
 
@@ -22,6 +25,21 @@ const container = client.database(COSMOS_DATABASE).container("loan-state");
 const poolId = `reservation-check-${randomUUID()}`;
 const modelId = "test-dell";
 const deviceId = "test-dell-001";
+
+async function assertStaleBatch(operations) {
+  let statuses;
+  try {
+    const { result } = await container.items.batch(operations, poolId);
+    statuses = result.map((operation) => operation.statusCode);
+  } catch (error) {
+    const failure = error.cause ?? error;
+    if (Number(failure.code) !== 412) {
+      throw error;
+    }
+    statuses = [412];
+  }
+  assert.ok(statuses.includes(412), `Expected 412, got ${statuses.join(", ")}`);
+}
 
 try {
   await container.items.create({
@@ -61,21 +79,7 @@ try {
     candidate._etag,
   );
 
-  let statuses;
-
-  try {
-    const { result } = await container.items.batch(operations, poolId);
-    statuses = result.map((operation) => operation.statusCode);
-  } catch (error) {
-    const failure = error.cause ?? error;
-    if (Number(failure.code) !== 412) {
-      throw error;
-    }
-
-    statuses = [412];
-  }
-
-  assert.ok(statuses.includes(412), `Expected 412, got ${statuses.join(", ")}`);
+  await assertStaleBatch(operations);
 
   const { resources: leftovers } = await container.items
     .query({
@@ -149,15 +153,77 @@ try {
   assert.equal((await marker.read()).resource.reservationId, next.reservation.id);
   assert.equal((await container.item(deviceId, poolId).read()).resource.status, "reserved");
   console.log("OK: repeating a cancellation did not release a newer reservation");
+
+  const loanId = next.reservation.id;
+  const loanItem = container.item(loanId, poolId);
+  const dellItem = container.item(deviceId, poolId);
+  const { resource: reservedLoan } = await loanItem.read();
+  const { resource: reservedDell } = await dellItem.read();
+  const { resource: originalMarker } = await marker.read();
+  const collectedAt = new Date();
+  const dueAt = calculateLoanDueDate(collectedAt);
+  const staleCollection = buildCollectionBatch(
+    reservedLoan,
+    reservedDell,
+    originalMarker,
+    collectedAt.toISOString(),
+    dueAt.toISOString(),
+  );
+
+  // Change the marker after reading it to reproduce a concurrent update.
+  await marker.patch([
+    { op: "set", path: "/testRevision", value: 1 },
+  ]);
+  assert.notEqual((await marker.read()).resource._etag, originalMarker._etag);
+  await assertStaleBatch(staleCollection);
+  const { resource: afterConflict } = await loanItem.read();
+  assert.equal(afterConflict.status, "reserved");
+  assert.equal(afterConflict.collectedAt, undefined);
+  assert.equal(afterConflict.dueAt, undefined);
+  assert.equal((await dellItem.read()).resource.status, "reserved");
+  assert.equal((await marker.read()).resource.reservationId, loanId);
+  console.log("OK: stale marker rejected and collection rolled back");
+
+  const collected = await collectReservation(container, poolId, loanId);
+  assert.equal(collected.outcome, "collected");
+
+  const { resource: loan } = await loanItem.read();
+  assert.equal(loan.status, "collected");
+  assert.equal(loan.deviceId, deviceId);
+  assert.equal(loan.expiresAt, reservedLoan.expiresAt);
+  assert.ok(Number.isFinite(Date.parse(loan.collectedAt)));
+  assert.equal(Date.parse(loan.dueAt) - Date.parse(loan.collectedAt), 172_800_000);
+  assert.equal((await dellItem.read()).resource.status, "on-loan");
+  assert.equal((await marker.read()).resource.reservationId, loanId);
+  console.log("OK: collection recorded a 48-hour loan and kept the student marker");
+
+  const repeatedCollection = await collectReservation(container, poolId, loanId);
+  assert.equal(repeatedCollection.outcome, "conflict");
+  const cancelAfterCollection = await cancelReservation(container, poolId, loanId, studentId);
+  assert.equal(cancelAfterCollection.outcome, "conflict");
+
+  const reserveDuringLoan = await reserveDevice(container, poolId, ipadModelId, studentId);
+  assert.equal(reserveDuringLoan.outcome, "rejected");
+  assert.ok(reserveDuringLoan.operationStatuses.includes(409));
+  const { resource: loanAfterRetries } = await loanItem.read();
+  assert.equal(loanAfterRetries._etag, loan._etag);
+  assert.equal((await marker.read()).resource.reservationId, loanId);
+  assert.equal(await findAvailableDevice(container, poolId, modelId), undefined);
+  assert.equal((await findAvailableDevice(container, poolId, ipadModelId))?.id, ipadDeviceId);
+  console.log("OK: repeat collection, cancellation and another reservation were refused");
+  console.log("OK: Dell remained unavailable and iPad remained available");
 } finally {
   const { resources } = await container.items
-    .query({
-      query: "SELECT c.id FROM c WHERE c.poolId = @poolId",
-      parameters: [{ name: "@poolId", value: poolId }],
-    })
+    .query("SELECT c.id FROM c", { partitionKey: poolId })
     .fetchAll();
 
   for (const { id } of resources) {
     await container.item(id, poolId).delete();
   }
+
+  const { resources: remaining } = await container.items
+    .query("SELECT c.id FROM c", { partitionKey: poolId })
+    .fetchAll();
+  assert.equal(remaining.length, 0, "Test partition was not emptied");
+  console.log("OK: test partition cleaned up");
 }
