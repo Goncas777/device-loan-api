@@ -3,6 +3,7 @@ import { readReservationModelId } from "../reservations/read-reservation-model-i
 import { getCosmosDatabase } from "../data/cosmos-database";
 import { reserveDevice } from "../reservations/reserve-device";
 import { cancelReservation } from "../reservations/cancel-reservation";
+import { collectReservation } from "../reservations/collect-reservation";
 
 const poolId = "main-campus";
 const localStudentId = "http-test-student";
@@ -104,6 +105,36 @@ app.http("cancelReservation", {
       return {
         status: 409,
         jsonBody: { error: "Reservation cannot be cancelled" },
+      };
+    }
+
+    return { status: 204 };
+  },
+});
+
+app.http("collectReservation", {
+  methods: ["POST"],
+  route: "reservations/{id:guid}/collect",
+  authLevel: "function",
+  handler: async (request, context) => {
+    const state = getLocalLoanState(context);
+    if (!state.container) {
+      return state;
+    }
+
+    const result = await collectReservation(
+      state.container,
+      poolId,
+      request.params.id,
+    );
+
+    if (result.outcome === "not-found") {
+      return { status: 404, jsonBody: { error: "Reservation not found" } };
+    }
+    if (result.outcome === "conflict") {
+      return {
+        status: 409,
+        jsonBody: { error: "Reservation cannot be collected" },
       };
     }
 
