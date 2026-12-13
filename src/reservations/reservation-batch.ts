@@ -84,3 +84,45 @@ export function buildCancellationBatch(
     { operationType: "Delete", id: marker.id },
   ];
 }
+
+export function buildCollectionBatch(
+  reservation: VersionedItem,
+  device: VersionedItem,
+  marker: VersionedItem,
+  collectedAt: string,
+  dueAt: string,
+): OperationInput[] {
+  return [
+    {
+      operationType: "Patch",
+      id: reservation.id,
+      ifMatch: reservation._etag,
+      resourceBody: {
+        operations: [
+          { op: "set", path: "/status", value: "collected" },
+          { op: "set", path: "/collectedAt", value: collectedAt },
+          { op: "set", path: "/dueAt", value: dueAt },
+        ],
+      },
+    },
+    {
+      operationType: "Patch",
+      id: device.id,
+      ifMatch: device._etag,
+      resourceBody: {
+        operations: [{ op: "set", path: "/status", value: "on-loan" }],
+      },
+    },
+    // Keep the student's slot occupied and check its version in the same batch.
+    {
+      operationType: "Patch",
+      id: marker.id,
+      ifMatch: marker._etag,
+      resourceBody: {
+        operations: [
+          { op: "replace", path: "/reservationId", value: reservation.id },
+        ],
+      },
+    },
+  ];
+}
