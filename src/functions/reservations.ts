@@ -5,6 +5,7 @@ import { reserveDevice } from "../reservations/reserve-device";
 import { cancelReservation } from "../reservations/cancel-reservation";
 import { collectReservation } from "../reservations/collect-reservation";
 import { returnReservation } from "../reservations/return-reservation";
+import { getStudentHistory } from "../reservations/student-history";
 
 const poolId = "main-campus";
 const localStudentId = "http-test-student";
@@ -79,6 +80,26 @@ app.http("reservations", {
 
     context.error("Reservation batch failed", result.operationStatuses);
     return { status: 500, jsonBody: { error: "Reservation failed" } };
+  },
+});
+
+app.http("studentHistory", {
+  methods: ["GET"],
+  route: "reservations/me",
+  authLevel: "function",
+  handler: async (_request, context) => {
+    const state = getLocalLoanState(context);
+    if (!state.container) {
+      return state;
+    }
+
+    const reservations = await getStudentHistory(
+      state.container,
+      poolId,
+      localStudentId,
+    );
+
+    return { status: 200, jsonBody: { reservations } };
   },
 });
 
