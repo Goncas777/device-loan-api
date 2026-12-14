@@ -6,6 +6,7 @@ import settings from "../local.settings.json" with { type: "json" };
 import { reserveDevice } from "../dist/src/reservations/reserve-device.js";
 import { cancelReservation } from "../dist/src/reservations/cancel-reservation.js";
 import { collectReservation } from "../dist/src/reservations/collect-reservation.js";
+import { returnReservation } from "../dist/src/reservations/return-reservation.js";
 import { calculateLoanDueDate } from "../dist/src/reservations/loan-due-date.js";
 import { findAvailableDevice } from "../dist/src/reservations/find-available-device.js";
 import { createReservationRecord } from "../dist/src/reservations/reservation.js";
@@ -13,6 +14,7 @@ import {
   activeStudentId,
   buildCollectionBatch,
   buildReservationBatch,
+  buildReturnBatch,
 } from "../dist/src/reservations/reservation-batch.js";
 
 const { COSMOS_ENDPOINT, COSMOS_DATABASE } = settings.Values;
@@ -212,6 +214,62 @@ try {
   assert.equal((await findAvailableDevice(container, poolId, ipadModelId))?.id, ipadDeviceId);
   console.log("OK: repeat collection, cancellation and another reservation were refused");
   console.log("OK: Dell remained unavailable and iPad remained available");
+
+  // Backdate the loan in this test partition to exercise an overdue return.
+  const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+  await loanItem.patch(
+    ["reservedAt", "expiresAt", "collectedAt", "dueAt"].map((field) => ({
+      op: "set",
+      path: `/${field}`,
+      value: new Date(Date.parse(loan[field]) - threeDaysMs).toISOString(),
+    })),
+  );
+  const { resource: overdueLoan } = await loanItem.read();
+  assert.ok(Date.parse(overdueLoan.dueAt) < Date.now());
+
+  const { resource: loanedDell } = await dellItem.read();
+  const { resource: loanMarker } = await marker.read();
+  const staleReturn = buildReturnBatch(
+    overdueLoan,
+    loanedDell,
+    loanMarker,
+    new Date().toISOString(),
+  );
+  await marker.patch([{ op: "set", path: "/testRevision", value: 2 }]);
+  assert.notEqual((await marker.read()).resource._etag, loanMarker._etag);
+  await assertStaleBatch(staleReturn);
+  const { resource: stillOnLoan } = await loanItem.read();
+  assert.equal(stillOnLoan._etag, overdueLoan._etag);
+  assert.equal(stillOnLoan.status, "collected");
+  assert.equal(stillOnLoan.returnedAt, undefined);
+  assert.equal((await dellItem.read()).resource.status, "on-loan");
+  assert.equal((await marker.read()).resource.reservationId, loanId);
+  console.log("OK: stale marker rejected and return rolled back");
+
+  const returned = await returnReservation(container, poolId, loanId);
+  assert.equal(returned.outcome, "returned");
+
+  const { resource: returnedLoan } = await loanItem.read();
+  assert.equal(returnedLoan.status, "returned");
+  assert.equal(returnedLoan.studentId, studentId);
+  assert.equal(returnedLoan.deviceId, deviceId);
+  assert.equal(returnedLoan.collectedAt, overdueLoan.collectedAt);
+  assert.equal(returnedLoan.dueAt, overdueLoan.dueAt);
+  assert.ok(Date.parse(returnedLoan.returnedAt) > Date.parse(returnedLoan.dueAt));
+  assert.equal((await marker.read()).statusCode, 404);
+  assert.equal((await findAvailableDevice(container, poolId, modelId))?.id, deviceId);
+  assert.equal((await findAvailableDevice(container, poolId, ipadModelId))?.id, ipadDeviceId);
+  console.log("OK: overdue return preserved history and released the Dell");
+
+  const afterReturn = await reserveDevice(container, poolId, modelId, studentId);
+  assert.equal(afterReturn.outcome, "reserved");
+  assert.equal(afterReturn.reservation.deviceId, deviceId);
+  const repeatedReturn = await returnReservation(container, poolId, loanId);
+  assert.equal(repeatedReturn.outcome, "conflict");
+  assert.equal((await loanItem.read()).resource._etag, returnedLoan._etag);
+  assert.equal((await marker.read()).resource.reservationId, afterReturn.reservation.id);
+  assert.equal((await dellItem.read()).resource.status, "reserved");
+  console.log("OK: the student reserved again and repeating the return left it intact");
 } finally {
   const { resources } = await container.items
     .query("SELECT c.id FROM c", { partitionKey: poolId })
