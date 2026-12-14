@@ -64,6 +64,37 @@ export function buildCancellationBatch(
         ],
       },
     },
+    ...buildReleaseOperations(device, marker),
+  ];
+}
+
+export function buildReturnBatch(
+  reservation: VersionedItem,
+  device: VersionedItem,
+  marker: VersionedItem,
+  returnedAt: string,
+): OperationInput[] {
+  return [
+    {
+      operationType: "Patch",
+      id: reservation.id,
+      ifMatch: reservation._etag,
+      resourceBody: {
+        operations: [
+          { op: "set", path: "/status", value: "returned" },
+          { op: "set", path: "/returnedAt", value: returnedAt },
+        ],
+      },
+    },
+    ...buildReleaseOperations(device, marker),
+  ];
+}
+
+function buildReleaseOperations(
+  device: VersionedItem,
+  marker: VersionedItem,
+): OperationInput[] {
+  return [
     {
       operationType: "Patch",
       id: device.id,
