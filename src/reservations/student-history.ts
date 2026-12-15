@@ -1,6 +1,6 @@
 import type { Container } from "@azure/cosmos";
 
-type HistoryEntry = {
+export type HistoryEntry = {
   id: string;
   modelId: string;
   deviceId: string;
