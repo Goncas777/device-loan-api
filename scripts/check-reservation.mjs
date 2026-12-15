@@ -7,6 +7,7 @@ import { reserveDevice } from "../dist/src/reservations/reserve-device.js";
 import { cancelReservation } from "../dist/src/reservations/cancel-reservation.js";
 import { collectReservation } from "../dist/src/reservations/collect-reservation.js";
 import { returnReservation } from "../dist/src/reservations/return-reservation.js";
+import { getStudentHistory } from "../dist/src/reservations/student-history.js";
 import { calculateLoanDueDate } from "../dist/src/reservations/loan-due-date.js";
 import { findAvailableDevice } from "../dist/src/reservations/find-available-device.js";
 import { createReservationRecord } from "../dist/src/reservations/reservation.js";
@@ -270,6 +271,21 @@ try {
   assert.equal((await marker.read()).resource.reservationId, afterReturn.reservation.id);
   assert.equal((await dellItem.read()).resource.status, "reserved");
   console.log("OK: the student reserved again and repeating the return left it intact");
+
+  const otherStudentId = "another-test-student";
+  const other = await reserveDevice(container, poolId, ipadModelId, otherStudentId);
+  assert.equal(other.outcome, "reserved");
+
+  const studentHistory = await getStudentHistory(container, poolId, studentId);
+  // The returned loan was backdated by three days to simulate a late return.
+  assert.deepEqual(
+    studentHistory.map((entry) => entry.id),
+    [afterReturn.reservation.id, id, loanId],
+  );
+
+  const otherHistory = await getStudentHistory(container, poolId, otherStudentId);
+  assert.deepEqual(otherHistory.map((entry) => entry.id), [other.reservation.id]);
+  console.log("OK: each student sees only their own reservations, newest first");
 } finally {
   const { resources } = await container.items
     .query("SELECT c.id FROM c", { partitionKey: poolId })
