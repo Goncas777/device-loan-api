@@ -7,6 +7,7 @@ import { reserveDevice } from "../dist/src/reservations/reserve-device.js";
 import { cancelReservation } from "../dist/src/reservations/cancel-reservation.js";
 import { collectReservation } from "../dist/src/reservations/collect-reservation.js";
 import { returnReservation } from "../dist/src/reservations/return-reservation.js";
+import { getStaffHistory } from "../dist/src/reservations/staff-history.js";
 import { getStudentHistory } from "../dist/src/reservations/student-history.js";
 import { calculateLoanDueDate } from "../dist/src/reservations/loan-due-date.js";
 import { findAvailableDevice } from "../dist/src/reservations/find-available-device.js";
@@ -228,6 +229,11 @@ try {
   const { resource: overdueLoan } = await loanItem.read();
   assert.ok(Date.parse(overdueLoan.dueAt) < Date.now());
 
+  const beforeReturn = await getStaffHistory(container, poolId);
+  const overdue = beforeReturn.filter((entry) => entry.overdue);
+  assert.deepEqual(overdue.map((entry) => entry.id), [loanId]);
+  console.log("OK: staff identified the overdue loan");
+
   const { resource: loanedDell } = await dellItem.read();
   const { resource: loanMarker } = await marker.read();
   const staleReturn = buildReturnBatch(
@@ -286,6 +292,19 @@ try {
   const otherHistory = await getStudentHistory(container, poolId, otherStudentId);
   assert.deepEqual(otherHistory.map((entry) => entry.id), [other.reservation.id]);
   console.log("OK: each student sees only their own reservations, newest first");
+
+  const staffHistory = await getStaffHistory(container, poolId);
+  assert.deepEqual(
+    staffHistory.map((entry) => [entry.id, entry.studentId, entry.status]),
+    [
+      [other.reservation.id, otherStudentId, "reserved"],
+      [afterReturn.reservation.id, studentId, "reserved"],
+      [id, studentId, "cancelled"],
+      [loanId, studentId, "returned"],
+    ],
+  );
+  assert.ok(staffHistory.every((entry) => entry.overdue === false));
+  console.log("OK: staff saw both students' reservations and no overdue loans after return");
 } finally {
   const { resources } = await container.items
     .query("SELECT c.id FROM c", { partitionKey: poolId })
