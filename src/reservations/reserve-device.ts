@@ -25,8 +25,17 @@ export async function reserveDevice(
   });
 
   const operations = buildReservationBatch(poolId, reservation, device._etag);
-  const { result } = await container.items.batch(operations, poolId);
-  const operationStatuses = result.map((operation) => operation.statusCode);
+  let operationStatuses: number[];
+  try {
+    const { result } = await container.items.batch(operations, poolId);
+    operationStatuses = result.map((operation) => operation.statusCode);
+  } catch (error) {
+    const status = Number(error?.cause?.code ?? error?.code);
+    if (status === 409 || status === 412) {
+      return { outcome: "rejected", operationStatuses: [status] } as const;
+    }
+    throw error;
+  }
 
   if (
     operationStatuses.length !== operations.length ||
