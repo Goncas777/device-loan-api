@@ -4,6 +4,9 @@ const { generateKeyPairSync } = require("node:crypto");
 const { SignJWT } = require("jose");
 const { createAccessTokenVerifier } = require("../dist/src/auth/verify-access-token.js");
 
+const { HttpRequest } = require("@azure/functions");
+const { createRequestAuthenticator } = require("../dist/src/auth/authenticate-request.js");
+
 const domain = "login.example.com";
 const audience = "https://device-loan-api.example.com";
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -48,4 +51,69 @@ test("rejects expired tokens and tokens without an expiry time", async () => {
 test("rejects a missing or blank user ID", async () => {
   await assert.rejects(verify(await signToken({ sub: undefined })), { claim: "sub" });
   await assert.rejects(verify(await signToken({ sub: " " })), /Missing user ID/);
+});
+
+const authenticate = createRequestAuthenticator(domain, audience, async () => publicKey);
+
+function makeRequest(headers) {
+  return new HttpRequest({
+    url: "http://localhost:7071/api/reservations/me",
+    method: "GET",
+    headers,
+  });
+}
+
+test("uses the signed identity and ignores user details in request headers", async () => {
+  const token = await signToken({
+    [`${audience}/roles`]: ["student"],
+    permissions: ["read:own-history"],
+  });
+  const request = makeRequest({
+    Authorization: `Bearer ${token}`,
+    "X-User-Id": "another-user",
+    "X-Role": "staff",
+  });
+
+  assert.deepEqual(await authenticate(request), {
+    id: "auth0|student-1",
+    role: "student",
+    permissions: ["read:own-history"],
+  });
+});
+
+test("identifies staff from a signed token", async () => {
+  const token = await signToken({
+    sub: "auth0|staff-1",
+    [`${audience}/roles`]: ["staff"],
+    permissions: ["collect:devices"],
+  });
+
+  const user = await authenticate(makeRequest({ Authorization: `Bearer ${token}` }));
+
+  assert.equal(user.id, "auth0|staff-1");
+  assert.equal(user.role, "staff");
+  assert.deepEqual(user.permissions, ["collect:devices"]);
+});
+
+test("does not identify a user without a bearer token", async () => {
+  assert.equal(await authenticate(makeRequest({})), undefined);
+});
+
+test("rejects a request with an expired token", async () => {
+  const token = await signToken({ exp: 0 });
+  const request = makeRequest({ Authorization: `Bearer ${token}` });
+
+  await assert.rejects(authenticate(request), { code: "ERR_JWT_EXPIRED" });
+});
+
+test("does not assign a role or permissions from malformed claims", async () => {
+  const token = await signToken({
+    [`${audience}/roles`]: ["student", "staff"],
+    permissions: "read:all-history",
+  });
+
+  const user = await authenticate(makeRequest({ Authorization: `Bearer ${token}` }));
+
+  assert.equal(user.role, undefined);
+  assert.deepEqual(user.permissions, []);
 });
