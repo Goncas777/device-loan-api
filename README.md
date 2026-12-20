@@ -44,10 +44,16 @@ curl -i http://localhost:7071/api/health
 
 ## Reservation API
 
-Reservations, cancellations and personal reservation information always use
-a static student ID (http-test-student) for local testing. Staff
-permissions and Auth0 authentication are yet to be implemented. Ensure
-that the API host is not publicly accessible.
+Creating and cancelling reservations still uses a static student ID
+(http-test-student) for local testing. These bookings will not appear
+in an Auth0 student's history. Keep the API host private while staff
+endpoints are still being developed.
+
+For GET /api/reservations/me, set `AUTH0_DOMAIN` (without https://)
+and `AUTH0_AUDIENCE` (the API identifier) in the Values section of
+local.settings.json before starting the host. Send the student's access
+token in the `Authorization: Bearer <token>` header. The API requires
+the student role and the `read:own-history` permission.
 
 | Method | Path | Success |
 | --- | --- | --- |

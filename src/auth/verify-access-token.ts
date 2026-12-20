@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
 
 export function createAccessTokenVerifier(
   domain: string,
@@ -21,7 +21,7 @@ export function createAccessTokenVerifier(
     });
 
     if (typeof payload.sub !== "string" || !payload.sub.trim()) {
-      throw new Error("Missing user ID");
+      throw new errors.JWTClaimValidationFailed("Missing user ID", payload, "sub");
     }
 
     return payload;

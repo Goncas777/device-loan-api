@@ -5,7 +5,8 @@ import { reserveDevice } from "../reservations/reserve-device";
 import { cancelReservation } from "../reservations/cancel-reservation";
 import { collectReservation } from "../reservations/collect-reservation";
 import { returnReservation } from "../reservations/return-reservation";
-import { getStudentHistory } from "../reservations/student-history";
+import { handleStudentHistory } from "../reservations/student-history-handler";
+import { createRequestAuthenticator } from "../auth/authenticate-request";
 
 const poolId = "main-campus";
 const localStudentId = "http-test-student";
@@ -83,24 +84,17 @@ app.http("reservations", {
   },
 });
 
+const authenticate = createRequestAuthenticator(
+  process.env.AUTH0_DOMAIN,
+  process.env.AUTH0_AUDIENCE,
+);
+
 app.http("studentHistory", {
   methods: ["GET"],
   route: "reservations/me",
-  authLevel: "function",
-  handler: async (_request, context) => {
-    const state = getLocalLoanState(context);
-    if (!state.container) {
-      return state;
-    }
-
-    const reservations = await getStudentHistory(
-      state.container,
-      poolId,
-      localStudentId,
-    );
-
-    return { status: 200, jsonBody: { reservations } };
-  },
+  authLevel: "anonymous",
+  handler: (request, context) =>
+    handleStudentHistory(request, authenticate, () => getLocalLoanState(context), poolId),
 });
 
 app.http("cancelReservation", {

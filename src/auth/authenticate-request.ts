@@ -8,7 +8,7 @@ export function createRequestAuthenticator(
   audience: string,
   getKey?: JWTVerifyGetKey,
 ) {
-  const verifyAccessToken = createAccessTokenVerifier(domain, audience, getKey);
+  let verifyAccessToken: ReturnType<typeof createAccessTokenVerifier>;
 
   return async function authenticateRequest(request: HttpRequest) {
     const token = readBearerToken(request);
@@ -16,6 +16,7 @@ export function createRequestAuthenticator(
       return undefined;
     }
 
+    verifyAccessToken ??= createAccessTokenVerifier(domain, audience, getKey);
     const payload = await verifyAccessToken(token);
     const roles = payload[`${audience}/roles`];
     const role = Array.isArray(roles) && roles.length === 1 ? roles[0] : undefined;

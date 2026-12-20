@@ -4,6 +4,7 @@ const { generateKeyPairSync } = require("node:crypto");
 const { SignJWT } = require("jose");
 const { createAccessTokenVerifier } = require("../dist/src/auth/verify-access-token.js");
 
+const { handleStudentHistory } = require("../dist/src/reservations/student-history-handler.js");
 const { HttpRequest } = require("@azure/functions");
 const { createRequestAuthenticator } = require("../dist/src/auth/authenticate-request.js");
 
@@ -116,4 +117,57 @@ test("does not assign a role or permissions from malformed claims", async () => 
 
   assert.equal(user.role, undefined);
   assert.deepEqual(user.permissions, []);
+});
+
+test("history rejects missing, malformed and expired tokens before reading data", async () => {
+  const expired = await signToken({ exp: 0 });
+  for (const headers of [{}, { Authorization: "Bearer invalid" }, { Authorization: `Bearer ${expired}` }]) {
+    const response = await handleStudentHistory(makeRequest(headers), authenticate, assert.fail, "test-campus");
+
+    assert.equal(response.status, 401);
+    assert.equal(response.headers["WWW-Authenticate"], "Bearer");
+  }
+});
+
+test("history requires both the student role and read:own-history", async () => {
+  for (const [role, permissions] of [["staff", ["read:own-history"]], ["student", []]]) {
+    const token = await signToken({ [`${audience}/roles`]: [role], permissions });
+    const request = makeRequest({ Authorization: `Bearer ${token}` });
+
+    const response = await handleStudentHistory(request, authenticate, assert.fail, "test-campus");
+
+    assert.equal(response.status, 403);
+  }
+});
+
+test("history queries only the student identified by the signed token", async () => {
+  const token = await signToken({
+    sub: "auth0|student-2",
+    [`${audience}/roles`]: ["student"],
+    permissions: ["read:own-history"],
+  });
+  const request = makeRequest({
+    Authorization: `Bearer ${token}`,
+    "X-User-Id": "http-test-student",
+  });
+  const container = {
+    items: {
+      query(spec) {
+        assert.deepEqual(spec.parameters, [{ name: "@studentId", value: "auth0|student-2" }]);
+        return { fetchAll: async () => ({ resources: [{ id: "reservation-2" }] }) };
+      },
+    },
+  };
+
+  const response = await handleStudentHistory(request, authenticate, () => ({ container }), "test-campus");
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.jsonBody, { reservations: [{ id: "reservation-2" }] });
+});
+
+test("history reports an authentication outage separately from invalid tokens", async () => {
+  const unavailable = async () => { throw new Error("Cannot fetch signing keys"); };
+  const response = await handleStudentHistory(makeRequest({}), unavailable, assert.fail, "test-campus");
+
+  assert.equal(response.status, 503);
 });
