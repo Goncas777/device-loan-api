@@ -4,6 +4,9 @@ const { generateKeyPairSync } = require("node:crypto");
 const { SignJWT } = require("jose");
 const { createAccessTokenVerifier } = require("../dist/src/auth/verify-access-token.js");
 
+const {
+  handleCreateReservation,
+} = require("../dist/src/reservations/create-reservation-handler.js");
 const { handleStudentHistory } = require("../dist/src/reservations/student-history-handler.js");
 const { HttpRequest } = require("@azure/functions");
 const { createRequestAuthenticator } = require("../dist/src/auth/authenticate-request.js");
@@ -170,4 +173,77 @@ test("history reports an authentication outage separately from invalid tokens", 
   const response = await handleStudentHistory(makeRequest({}), unavailable, assert.fail, "test-campus");
 
   assert.equal(response.status, 503);
+});
+
+async function postReservation(claims, body, getState = assert.fail) {
+  const headers = {};
+  if (claims) {
+    headers.Authorization = `Bearer ${await signToken(claims)}`;
+  }
+
+  const request = new HttpRequest({
+    method: "POST",
+    url: "http://localhost:7071/api/reservations",
+    headers,
+    body: { string: JSON.stringify(body) },
+  });
+  return handleCreateReservation(request, authenticate, getState, "test-campus", { error: assert.fail });
+}
+
+const studentClaims = {
+  [`${audience}/roles`]: ["student"],
+  permissions: ["create:reservations"],
+};
+
+test("creating a reservation requires a valid token", async () => {
+  const missing = await postReservation(null, {});
+  const expired = await postReservation({ ...studentClaims, exp: 0 }, {});
+
+  assert.equal(missing.status, 401);
+  assert.equal(expired.status, 401);
+});
+
+test("only students with create:reservations can book a device", async () => {
+  const staff = { ...studentClaims, [`${audience}/roles`]: ["staff"] };
+  const reader = { ...studentClaims, permissions: ["read:own-history"] };
+
+  assert.equal((await postReservation(staff, {})).status, 403);
+  assert.equal((await postReservation(reader, {})).status, 403);
+});
+
+test("a student must supply a model before the database is queried", async () => {
+  const response = await postReservation(studentClaims, { modelId: " " });
+
+  assert.equal(response.status, 400);
+});
+
+test("a reservation and its active marker belong to the signed-in student", async () => {
+  const device = { id: "dell-001", _etag: "original-version" };
+  const container = {
+    items: {
+      query: () => ({ fetchAll: async () => ({ resources: [device] }) }),
+      async batch(operations) {
+        const [marker, , reservation] = operations;
+        assert.equal(marker.resourceBody.studentId, "auth0|student-1");
+        assert.equal(reservation.resourceBody.studentId, "auth0|student-1");
+        return { result: operations.map(() => ({ statusCode: 200 })) };
+      },
+    },
+  };
+  const body = { modelId: "dell", studentId: "another-student" };
+
+  const response = await postReservation(studentClaims, body, () => ({ container }));
+
+  assert.equal(response.status, 201);
+  assert.equal(response.jsonBody.studentId, "auth0|student-1");
+});
+
+test("an unavailable model still returns a reservation conflict", async () => {
+  const container = {
+    items: { query: () => ({ fetchAll: async () => ({ resources: [] }) }) },
+  };
+
+  const response = await postReservation(studentClaims, { modelId: "dell" }, () => ({ container }));
+
+  assert.equal(response.status, 409);
 });

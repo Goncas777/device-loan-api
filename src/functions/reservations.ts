@@ -1,7 +1,6 @@
 import { app, type InvocationContext } from "@azure/functions";
-import { readReservationModelId } from "../reservations/read-reservation-model-id";
+import { handleCreateReservation } from "../reservations/create-reservation-handler";
 import { getCosmosDatabase } from "../data/cosmos-database";
-import { reserveDevice } from "../reservations/reserve-device";
 import { cancelReservation } from "../reservations/cancel-reservation";
 import { collectReservation } from "../reservations/collect-reservation";
 import { returnReservation } from "../reservations/return-reservation";
@@ -36,58 +35,17 @@ function getLocalLoanState(context: InvocationContext) {
   return { container: database.container("loan-state") };
 }
 
-app.http("reservations", {
-  methods: ["POST"],
-  authLevel: "function",
-  handler: async (request, context) => {
-    let body: unknown;
-
-    try {
-      body = await request.json();
-    } catch {
-      return { status: 400, jsonBody: { error: "Invalid JSON" } };
-    }
-
-    const modelId = readReservationModelId(body);
-
-    if (modelId === undefined) {
-      return { status: 400, jsonBody: { error: "modelId is required" } };
-    }
-
-    const state = getLocalLoanState(context);
-    if (!state.container) {
-      return state;
-    }
-
-    const result = await reserveDevice(
-      state.container,
-      poolId,
-      modelId,
-      localStudentId,
-    );
-
-    if (result.outcome === "reserved") {
-      return { status: 201, jsonBody: result.reservation };
-    }
-
-    if (
-      result.outcome === "unavailable" ||
-      result.operationStatuses.some(
-        (status) => status === 409 || status === 412,
-      )
-    ) {
-      return { status: 409, jsonBody: { error: "Reservation conflict" } };
-    }
-
-    context.error("Reservation batch failed", result.operationStatuses);
-    return { status: 500, jsonBody: { error: "Reservation failed" } };
-  },
-});
-
 const authenticate = createRequestAuthenticator(
   process.env.AUTH0_DOMAIN,
   process.env.AUTH0_AUDIENCE,
 );
+
+app.http("reservations", {
+  methods: ["POST"],
+  authLevel: "anonymous",
+  handler: (request, context) =>
+    handleCreateReservation(request, authenticate, () => getLocalLoanState(context), poolId, context),
+});
 
 app.http("studentHistory", {
   methods: ["GET"],

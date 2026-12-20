@@ -44,16 +44,15 @@ curl -i http://localhost:7071/api/health
 
 ## Reservation API
 
-Creating and cancelling reservations still uses a static student ID
-(http-test-student) for local testing. These bookings will not appear
-in an Auth0 student's history. Keep the API host private while staff
-endpoints are still being developed.
+Only cancellation still uses the local student ID (http-test-student).
+It cannot cancel bookings made with an Auth0 account. Keep the API host
+private while staff endpoints are still being developed.
 
-For GET /api/reservations/me, set `AUTH0_DOMAIN` (without https://)
+For bookings and personal history, set `AUTH0_DOMAIN` (without https://)
 and `AUTH0_AUDIENCE` (the API identifier) in the Values section of
-local.settings.json before starting the host. Send the student's access
-token in the `Authorization: Bearer <token>` header. The API requires
-the student role and the `read:own-history` permission.
+local.settings.json before starting the host. Both endpoints require a
+student access token. The permissions are `create:reservations` for booking
+and `read:own-history` for viewing your own reservations.
 
 | Method | Path | Success |
 | --- | --- | --- |
@@ -65,16 +64,16 @@ the student role and the `read:own-history` permission.
 | POST | `/api/reservations/{id}/collect` | 204 – collects reservation |
 | POST | `/api/reservations/{id}/return` | 204 – returns reservation |
 
-Substitute {id} with the GUID of a reservation. For instance, this would
+With a student access token in ACCESS_TOKEN, this example would
 book a Dell device using the ‘main-campus’ partition of the development
 database.
 ```bash
 curl -i http://localhost:7071/api/reservations \
+-H "Authorization: Bearer $ACCESS_TOKEN" \
 -H 'Content-Type: application/json' \
 -d '{"modelId":"dell-latitude-5440"}'
 ```
-To free a booked device, substitute `<reservation-id>` with the ID provided
-when cancelling a reservation (before collecting).
+For an uncollected booking made by `http-test-student`, replace `<reservation-id>` with its ID.
 ```bash
 curl -i -X POST 'http://localhost:7071/api/reservations/<reservation-id>/cancel'
 ```
