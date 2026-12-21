@@ -44,14 +44,14 @@ curl -i http://localhost:7071/api/health
 
 ## Reservation API
 
-Keep the API host private until returns are also protected by Auth0.
+Keep the local API host private.
 
 Set `AUTH0_DOMAIN` (without https://) and `AUTH0_AUDIENCE` (the API
 identifier) in the Values section of local.settings.json before starting
 the host. Students need a valid access token with `create:reservations`
 to book a device, `cancel:reservations` to cancel their own booking and
 `read:own-history` to view their reservations.
-Only staff with the `collect:devices` permission can record a collection.
+Staff need `collect:devices` to record a collection and `return:devices` to record a return.
 
 | Method | Path | Success |
 | --- | --- | --- |

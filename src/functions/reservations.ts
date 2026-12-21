@@ -3,7 +3,7 @@ import { handleCreateReservation } from "../reservations/create-reservation-hand
 import { getCosmosDatabase } from "../data/cosmos-database";
 import { handleCancelReservation } from "../reservations/cancel-reservation-handler";
 import { handleCollectReservation } from "../reservations/collect-reservation-handler";
-import { returnReservation } from "../reservations/return-reservation";
+import { handleReturnReservation } from "../reservations/return-reservation-handler";
 import { handleStudentHistory } from "../reservations/student-history-handler";
 import { createRequestAuthenticator } from "../auth/authenticate-request";
 
@@ -73,29 +73,7 @@ app.http("collectReservation", {
 app.http("returnReservation", {
   methods: ["POST"],
   route: "reservations/{id:guid}/return",
-  authLevel: "function",
-  handler: async (request, context) => {
-    const state = getLocalLoanState(context);
-    if (!state.container) {
-      return state;
-    }
-
-    const result = await returnReservation(
-      state.container,
-      poolId,
-      request.params.id,
-    );
-
-    if (result.outcome === "not-found") {
-      return { status: 404, jsonBody: { error: "Reservation not found" } };
-    }
-    if (result.outcome === "conflict") {
-      return {
-        status: 409,
-        jsonBody: { error: "Device cannot be returned" },
-      };
-    }
-
-    return { status: 204 };
-  },
+  authLevel: "anonymous",
+  handler: (request, context) =>
+    handleReturnReservation(request, authenticate, () => getLocalLoanState(context), poolId),
 });

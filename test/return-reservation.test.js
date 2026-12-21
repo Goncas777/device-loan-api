@@ -7,6 +7,10 @@ const {
   returnReservation,
 } = require("../dist/src/reservations/return-reservation.js");
 
+const {
+  handleReturnReservation,
+} = require("../dist/src/reservations/return-reservation-handler.js");
+
 function returnFixture() {
   const reservation = {
     id: "loan",
@@ -119,4 +123,27 @@ test("incomplete results and unexpected errors cannot report a successful return
     throw new Error("Connection failed");
   };
   await assert.rejects(recordReturn(), /Connection failed/);
+});
+
+test("staff can record an overdue return only once", async () => {
+  const { container, reservation } = returnFixture();
+  const request = { params: { id: reservation.id } };
+  const authenticate = async () => ({
+    id: "auth0|staff-1",
+    role: "staff",
+    permissions: ["return:devices"],
+  });
+  const recordReturn = () =>
+    handleReturnReservation(request, authenticate, () => ({ container }), "test-pool");
+
+  container.items.batch = async (operations) => {
+    const patch = operations.find((op) => op.id === reservation.id);
+    const status = patch.resourceBody.operations.find((change) => change.path === "/status");
+    reservation.status = status.value;
+    return { result: operations.map(() => ({ statusCode: 200 })) };
+  };
+
+  assert.equal((await recordReturn()).status, 204);
+  assert.equal(reservation.status, "returned");
+  assert.equal((await recordReturn()).status, 409);
 });
