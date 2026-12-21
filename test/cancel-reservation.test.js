@@ -7,6 +7,10 @@ const {
   activeStudentId,
 } = require("../dist/src/reservations/reservation-batch.js");
 
+const {
+  handleCancelReservation,
+} = require("../dist/src/reservations/cancel-reservation-handler.js");
+
 const studentId = "test-student";
 const markerId = activeStudentId(studentId);
 
@@ -95,4 +99,35 @@ test("a stale marker aborts the batch even if the device version still matches",
     return { result: [424, 424, 412, 424].map((statusCode) => ({ statusCode })) };
   };
   assert.equal((await cancel()).outcome, "conflict");
+});
+
+async function cancelAsOwner(container, reservation) {
+  const request = { params: { id: reservation.id } };
+  const authenticate = async () => ({
+    id: studentId,
+    role: "student",
+    permissions: ["cancel:reservations"],
+  });
+
+  return handleCancelReservation(request, authenticate, () => ({ container }), "test-pool");
+}
+
+test("the owner receives 204 after the cancellation batch succeeds", async () => {
+  const { container, reservation } = cancellationFixture();
+  container.items.batch = async (operations) => ({
+    result: operations.map(() => ({ statusCode: 200 })),
+  });
+
+  const response = await cancelAsOwner(container, reservation);
+
+  assert.equal(response.status, 204);
+});
+
+test("the owner receives 409 if the reservation has expired", async () => {
+  const { container, reservation } = cancellationFixture();
+  reservation.expiresAt = "2020-01-01T00:00:00.000Z";
+
+  const response = await cancelAsOwner(container, reservation);
+
+  assert.equal(response.status, 409);
 });

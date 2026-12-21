@@ -44,15 +44,13 @@ curl -i http://localhost:7071/api/health
 
 ## Reservation API
 
-Only cancellation still uses the local student ID (http-test-student).
-It cannot cancel bookings made with an Auth0 account. Keep the API host
-private while staff endpoints are still being developed.
+Keep the API host private while staff endpoints are still being developed.
 
-For bookings and personal history, set `AUTH0_DOMAIN` (without https://)
-and `AUTH0_AUDIENCE` (the API identifier) in the Values section of
-local.settings.json before starting the host. Both endpoints require a
-student access token. The permissions are `create:reservations` for booking
-and `read:own-history` for viewing your own reservations.
+Set `AUTH0_DOMAIN` (without https://) and `AUTH0_AUDIENCE` (the API
+identifier) in the Values section of local.settings.json before starting
+the host. Students need a valid access token with `create:reservations`
+to book a device, `cancel:reservations` to cancel their own booking and
+`read:own-history` to view their reservations.
 
 | Method | Path | Success |
 | --- | --- | --- |
@@ -73,9 +71,11 @@ curl -i http://localhost:7071/api/reservations \
 -H 'Content-Type: application/json' \
 -d '{"modelId":"dell-latitude-5440"}'
 ```
-For an uncollected booking made by `http-test-student`, replace `<reservation-id>` with its ID.
+To cancel before collection and expiry, use the ID returned when booking
+and an access token for the same student.
 ```bash
-curl -i -X POST 'http://localhost:7071/api/reservations/<reservation-id>/cancel'
+curl -i -X POST 'http://localhost:7071/api/reservations/<reservation-id>/cancel' \
+-H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 At any time, each student may have one active reservation (or loan). Reservations
 expire after 48 hours. Automatic release of uncollected devices remains to be implemented. So an old

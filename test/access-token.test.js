@@ -7,6 +7,9 @@ const { createAccessTokenVerifier } = require("../dist/src/auth/verify-access-to
 const {
   handleCreateReservation,
 } = require("../dist/src/reservations/create-reservation-handler.js");
+const {
+  handleCancelReservation,
+} = require("../dist/src/reservations/cancel-reservation-handler.js");
 const { handleStudentHistory } = require("../dist/src/reservations/student-history-handler.js");
 const { HttpRequest } = require("@azure/functions");
 const { createRequestAuthenticator } = require("../dist/src/auth/authenticate-request.js");
@@ -246,4 +249,47 @@ test("an unavailable model still returns a reservation conflict", async () => {
   const response = await postReservation(studentClaims, { modelId: "dell" }, () => ({ container }));
 
   assert.equal(response.status, 409);
+});
+
+async function postCancellation(claims, getState = assert.fail) {
+  const id = "39d6c253-cd01-4fe2-9fb5-b7334455be08";
+  const headers = claims ? { Authorization: `Bearer ${await signToken(claims)}` } : {};
+  const request = new HttpRequest({
+    method: "POST",
+    url: `http://localhost:7071/api/reservations/${id}/cancel`,
+    params: { id },
+    headers,
+    body: { string: JSON.stringify({ studentId: "another-student" }) },
+  });
+
+  return handleCancelReservation(request, authenticate, getState, "test-campus");
+}
+
+const cancellationClaims = {
+  ...studentClaims,
+  permissions: ["cancel:reservations"],
+};
+
+test("cancellation requires a valid token before reading a reservation", async () => {
+  assert.equal((await postCancellation(null)).status, 401);
+  const expired = await postCancellation({ ...cancellationClaims, exp: 0 });
+  assert.equal(expired.status, 401);
+});
+
+test("staff and students without cancellation permission cannot cancel", async () => {
+  const staff = { ...cancellationClaims, [`${audience}/roles`]: ["staff"] };
+
+  assert.equal((await postCancellation(staff)).status, 403);
+  assert.equal((await postCancellation(studentClaims)).status, 403);
+});
+
+test("a student cannot cancel someone else's reservation by supplying their ID", async () => {
+  const reservation = { type: "reservation", studentId: "another-student" };
+  const container = {
+    item: () => ({ read: async () => ({ resource: reservation }) }),
+  };
+
+  const response = await postCancellation(cancellationClaims, () => ({ container }));
+
+  assert.equal(response.status, 404);
 });
