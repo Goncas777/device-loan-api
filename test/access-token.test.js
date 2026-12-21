@@ -10,6 +10,9 @@ const {
 const {
   handleCancelReservation,
 } = require("../dist/src/reservations/cancel-reservation-handler.js");
+const {
+  handleCollectReservation,
+} = require("../dist/src/reservations/collect-reservation-handler.js");
 const { handleStudentHistory } = require("../dist/src/reservations/student-history-handler.js");
 const { HttpRequest } = require("@azure/functions");
 const { createRequestAuthenticator } = require("../dist/src/auth/authenticate-request.js");
@@ -290,6 +293,48 @@ test("a student cannot cancel someone else's reservation by supplying their ID",
   };
 
   const response = await postCancellation(cancellationClaims, () => ({ container }));
+
+  assert.equal(response.status, 404);
+});
+
+async function postCollection(claims, getState = assert.fail) {
+  const id = "39d6c253-cd01-4fe2-9fb5-b7334455be08";
+  const headers = claims ? { Authorization: `Bearer ${await signToken(claims)}` } : {};
+  const request = new HttpRequest({
+    method: "POST",
+    url: `http://localhost:7071/api/reservations/${id}/collect`,
+    params: { id },
+    headers,
+  });
+
+  return handleCollectReservation(request, authenticate, getState, "test-campus");
+}
+
+const collectionClaims = {
+  sub: "auth0|staff-1",
+  [`${audience}/roles`]: ["staff"],
+  permissions: ["collect:devices"],
+};
+
+test("collection rejects missing and expired tokens before reading a reservation", async () => {
+  assert.equal((await postCollection(null)).status, 401);
+  const expired = await postCollection({ ...collectionClaims, exp: 0 });
+  assert.equal(expired.status, 401);
+});
+
+test("a student cannot record a collection even with collect:devices", async () => {
+  const student = { ...studentClaims, permissions: ["collect:devices"] };
+  assert.equal((await postCollection(student)).status, 403);
+});
+
+test("staff with only return permission cannot record collections", async () => {
+  const staff = { ...collectionClaims, permissions: ["return:devices"] };
+  assert.equal((await postCollection(staff)).status, 403);
+});
+
+test("authorised staff receive 404 for a missing reservation", async () => {
+  const container = { item: () => ({ read: async () => ({ resource: undefined }) }) };
+  const response = await postCollection(collectionClaims, () => ({ container }));
 
   assert.equal(response.status, 404);
 });

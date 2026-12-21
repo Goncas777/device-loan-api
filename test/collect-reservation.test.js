@@ -7,6 +7,10 @@ const {
   activeStudentId,
 } = require("../dist/src/reservations/reservation-batch.js");
 
+const {
+  handleCollectReservation,
+} = require("../dist/src/reservations/collect-reservation-handler.js");
+
 function collectionFixture() {
   const reservation = {
     id: "reservation-1",
@@ -132,4 +136,26 @@ test("incomplete results and unexpected errors cannot report collection success"
     throw new Error("Connection failed");
   };
   await assert.rejects(collect(), /Connection failed/);
+});
+
+test("staff can record a collection only once", async () => {
+  const { container, reservation } = collectionFixture();
+  const request = { params: { id: reservation.id } };
+  const authenticate = async () => ({
+    id: "auth0|staff-1",
+    role: "staff",
+    permissions: ["collect:devices"],
+  });
+  const collect = () =>
+    handleCollectReservation(request, authenticate, () => ({ container }), "test-pool");
+
+  container.items.batch = async (operations) => {
+    const patch = operations.find((op) => op.id === reservation.id);
+    const status = patch.resourceBody.operations.find((change) => change.path === "/status");
+    reservation.status = status.value;
+    return { result: operations.map(() => ({ statusCode: 200 })) };
+  };
+
+  assert.equal((await collect()).status, 204);
+  assert.equal((await collect()).status, 409);
 });
