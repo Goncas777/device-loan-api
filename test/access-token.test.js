@@ -16,6 +16,7 @@ const {
 const {
   handleReturnReservation,
 } = require("../dist/src/reservations/return-reservation-handler.js");
+const { handleStaffHistory } = require("../dist/src/reservations/staff-history-handler.js");
 const { handleStudentHistory } = require("../dist/src/reservations/student-history-handler.js");
 const { HttpRequest } = require("@azure/functions");
 const { createRequestAuthenticator } = require("../dist/src/auth/authenticate-request.js");
@@ -365,4 +366,62 @@ test("staff returning a device for a missing reservation receive 404", async () 
   const response = await postStaffAction("return", returnClaims, () => ({ container }));
 
   assert.equal(response.status, 404);
+});
+
+function requestStaffHistory(token, getState = assert.fail) {
+  const request = new HttpRequest({
+    method: "GET",
+    url: "http://localhost:7071/api/reservations",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  return handleStaffHistory(request, authenticate, getState, "test-campus");
+}
+
+const staffHistoryClaims = {
+  sub: "auth0|staff-1",
+  [`${audience}/roles`]: ["staff"],
+  permissions: ["read:all-history"],
+};
+
+test("staff history rejects missing or expired tokens before reading any data", async () => {
+  const expired = await signToken({ ...staffHistoryClaims, exp: 0 });
+
+  assert.equal((await requestStaffHistory()).status, 401);
+  assert.equal((await requestStaffHistory(expired)).status, 401);
+});
+
+test("students cannot read staff history even with read:all-history", async () => {
+  const token = await signToken({ ...studentClaims, permissions: ["read:all-history"] });
+
+  assert.equal((await requestStaffHistory(token)).status, 403);
+});
+
+test("staff need read:all-history even if they can collect and return devices", async () => {
+  const token = await signToken({
+    ...staffHistoryClaims,
+    permissions: ["collect:devices", "return:devices"],
+  });
+
+  assert.equal((await requestStaffHistory(token)).status, 403);
+});
+
+test("authorised staff see reservations across students and overdue loans", async () => {
+  const token = await signToken(staffHistoryClaims);
+  const booking = { id: "new", studentId: "a", status: "reserved" };
+  const loan = { id: "old", studentId: "b", status: "collected", dueAt: "2000-01-01T12:00:00Z" };
+  const container = {
+    items: {
+      query(sql, options) {
+        assert.equal(options.partitionKey, "test-campus");
+        return { fetchAll: async () => ({ resources: [booking, loan] }) };
+      },
+    },
+  };
+
+  const response = await requestStaffHistory(token, () => ({ container }));
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.jsonBody, {
+    reservations: [{ ...booking, overdue: false }, { ...loan, overdue: true }],
+  });
 });

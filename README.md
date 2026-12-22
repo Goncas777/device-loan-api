@@ -52,12 +52,15 @@ the host. Students need a valid access token with `create:reservations`
 to book a device, `cancel:reservations` to cancel their own booking and
 `read:own-history` to view their reservations.
 Staff need `collect:devices` to record a collection and `return:devices` to record a return.
+With `read:all-history`, staff can view all bookings and loans for the campus.
+Each entry includes the student ID and an `overdue` flag.
 
 | Method | Path | Success |
 | --- | --- | --- |
 | GET | `/api/health` | 200 – returns host status |
 | GET | `/api/models` | 200 – returns number of available devices per model |
 | POST | `/api/reservations` | 201 – creates and returns new reservation (with ID) |
+| GET | `/api/reservations` | 200 – returns the campus reservation history for staff |
 | GET | `/api/reservations/me` | 200 – returns student’s reservations (latest first) |
 | POST | `/api/reservations/{id}/cancel` | 204 – cancels reservation |
 | POST | `/api/reservations/{id}/collect` | 204 – collects reservation |

@@ -4,6 +4,7 @@ import { getCosmosDatabase } from "../data/cosmos-database";
 import { handleCancelReservation } from "../reservations/cancel-reservation-handler";
 import { handleCollectReservation } from "../reservations/collect-reservation-handler";
 import { handleReturnReservation } from "../reservations/return-reservation-handler";
+import { handleStaffHistory } from "../reservations/staff-history-handler";
 import { handleStudentHistory } from "../reservations/student-history-handler";
 import { createRequestAuthenticator } from "../auth/authenticate-request";
 
@@ -44,6 +45,14 @@ app.http("reservations", {
   authLevel: "anonymous",
   handler: (request, context) =>
     handleCreateReservation(request, authenticate, () => getLocalLoanState(context), poolId, context),
+});
+
+app.http("staffHistory", {
+  methods: ["GET"],
+  route: "reservations",
+  authLevel: "anonymous",
+  handler: (request, context) =>
+    handleStaffHistory(request, authenticate, () => getLocalLoanState(context), poolId),
 });
 
 app.http("studentHistory", {
