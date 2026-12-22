@@ -27,7 +27,9 @@ development Cosmos DB account (do not commit this file to Git).
     "FUNCTIONS_WORKER_RUNTIME": "node",
     "AzureWebJobsStorage": "UseDevelopmentStorage=true",
     "COSMOS_ENDPOINT": "https://<account>.documents.azure.com:443/",
-    "COSMOS_DATABASE": "device-loan"
+    "COSMOS_DATABASE": "device-loan",
+    "AUTH0_DOMAIN": "<tenant>.us.auth0.com",
+    "AUTH0_AUDIENCE": "https://device-loan-api.example.com"
   }
 }
 ```
@@ -42,35 +44,85 @@ endpoint should return ‘{"status":"ok"}’.
 curl -i http://localhost:7071/api/health
 ```
 
+## Auth0 setup
+
+Before starting the host, replace the example domain in `local.settings.json`
+with your Auth0 domain (without `https://`). Set `AUTH0_AUDIENCE` to the
+identifier of the Device Loan API.
+
+In Auth0, register the API with RS256 signing. Under Settings, enable RBAC
+and Add Permissions in the Access Token. Create the following roles and
+assign the corresponding API permissions.
+
+- `student` – `create:reservations`, `cancel:reservations`, `read:own-history`
+  and `manage:subscriptions`. The last permission is for the planned
+  availability alerts.
+- `staff` – `collect:devices`, `return:devices` and `read:all-history`.
+  Assign this role manually to staff accounts.
+
+Register Device Loan Web as a Single Page Application. For local testing,
+add `http://localhost:5173` to Allowed Callback URLs, Allowed Logout URLs
+and Allowed Web Origins. Under API Access, allow the web app to request
+the seven permissions above via User-Delegated Access for Device Loan API.
+
+### First login
+
+Create a Machine-to-Machine application with just `create:role_members`
+on the Auth0 Management API. In the first Action below, store the web
+app's client ID as `WEB_CLIENT_ID`, the ID of the student role as
+`STUDENT_ROLE_ID` and the Machine-to-Machine credentials as
+`AUTH0_CLIENT_ID` and `AUTH0_CLIENT_SECRET`. Keep these in Action Secrets.
+
+Deploy the two Actions and apply them to the Post Login flow in this order.
+
+1. **Assign student role** runs on the first login through Device Loan Web
+   if the user has no roles. It adds the user to the student role via the
+   Management API. Only after the request succeeds does it set
+   `studentRoleAssigned` to `true` in the login transaction metadata.
+2. **Add device loan roles** writes the user's roles to the access token
+   as an array under `https://device-loan-api.example.com/roles` for this
+   API. If the role list is still empty and the first Action confirmed
+   the assignment, it uses `["student"]` for this login.
+
+To check the setup, register a new account and call `GET /api/reservations/me`
+with its first access token. Expect 200 both immediately after registration
+and after signing in again. The same request should return 403 for staff
+and 401 without a token.
+
 ## Reservation API
 
-Reservations, cancellations and personal reservation information always use
-a static student ID (http-test-student) for local testing. Staff
-permissions and Auth0 authentication are yet to be implemented. Ensure
-that the API host is not publicly accessible.
+Keep the local API host private. Each reservation request needs a valid
+access token with exactly one role and the required permission.
+Students can book a device, cancel their own booking before collection
+and view their own history. Staff record collections and returns and
+can view all bookings and loans for the campus.
+Each entry includes the student ID and an `overdue` flag.
 
 | Method | Path | Success |
 | --- | --- | --- |
 | GET | `/api/health` | 200 – returns host status |
 | GET | `/api/models` | 200 – returns number of available devices per model |
 | POST | `/api/reservations` | 201 – creates and returns new reservation (with ID) |
+| GET | `/api/reservations` | 200 – returns the campus reservation history for staff |
 | GET | `/api/reservations/me` | 200 – returns student’s reservations (latest first) |
 | POST | `/api/reservations/{id}/cancel` | 204 – cancels reservation |
 | POST | `/api/reservations/{id}/collect` | 204 – collects reservation |
 | POST | `/api/reservations/{id}/return` | 204 – returns reservation |
 
-Substitute {id} with the GUID of a reservation. For instance, this would
+With a student access token in ACCESS_TOKEN, this example would
 book a Dell device using the ‘main-campus’ partition of the development
 database.
 ```bash
 curl -i http://localhost:7071/api/reservations \
+-H "Authorization: Bearer $ACCESS_TOKEN" \
 -H 'Content-Type: application/json' \
 -d '{"modelId":"dell-latitude-5440"}'
 ```
-To free a booked device, substitute `<reservation-id>` with the ID provided
-when cancelling a reservation (before collecting).
+To cancel before collection and expiry, use the ID returned when booking
+and an access token for the same student.
 ```bash
-curl -i -X POST 'http://localhost:7071/api/reservations/<reservation-id>/cancel'
+curl -i -X POST 'http://localhost:7071/api/reservations/<reservation-id>/cancel' \
+-H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 At any time, each student may have one active reservation (or loan). Reservations
 expire after 48 hours. Automatic release of uncollected devices remains to be implemented. So an old
