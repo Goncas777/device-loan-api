@@ -7,6 +7,7 @@ import { handleReturnReservation } from "../reservations/return-reservation-hand
 import { handleStaffHistory } from "../reservations/staff-history-handler";
 import { handleStudentHistory } from "../reservations/student-history-handler";
 import { createRequestAuthenticator } from "../auth/authenticate-request";
+import { handleSubscriptions } from "../subscriptions/handler";
 
 const poolId = "main-campus";
 
@@ -32,7 +33,7 @@ function getLocalLoanState(context: InvocationContext) {
     };
   }
 
-  return { container: database.container("loan-state") };
+  return { container: database.container("loan-state"), models: database.container("models") };
 }
 
 const authenticate = createRequestAuthenticator(
@@ -85,4 +86,20 @@ app.http("returnReservation", {
   authLevel: "anonymous",
   handler: (request, context) =>
     handleReturnReservation(request, authenticate, () => getLocalLoanState(context), poolId),
+});
+
+app.http("studentSubscriptions", {
+  methods: ["GET"],
+  route: "subscriptions",
+  authLevel: "anonymous",
+  handler: (request, context) =>
+    handleSubscriptions(request, authenticate, () => getLocalLoanState(context), poolId),
+});
+
+app.http("modelSubscription", {
+  methods: ["PUT", "DELETE"],
+  route: "subscriptions/{modelId}",
+  authLevel: "anonymous",
+  handler: (request, context) =>
+    handleSubscriptions(request, authenticate, () => getLocalLoanState(context), poolId),
 });
