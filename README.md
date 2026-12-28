@@ -55,7 +55,7 @@ and Add Permissions in the Access Token. Create the following roles and
 assign the corresponding API permissions.
 
 - `student` – `create:reservations`, `cancel:reservations`, `read:own-history`
-  and `manage:subscriptions`. The last permission is for the planned
+  and `manage:subscriptions`. The last permission is for
   availability alerts.
 - `staff` – `collect:devices`, `return:devices` and `read:all-history`.
   Assign this role manually to staff accounts.
@@ -134,6 +134,20 @@ returned. An unknown modelId returns 409. Similarly, if there is a reservation c
 made to alter a reservation’s state incorrectly then a 409 code is given.
 Ensure that you have launched the API host (with RESERVATIONS_LOCAL_TEST=1)
 if any of the reservation API endpoints return a 503 error.
+
+## Availability subscriptions
+
+Students need `manage:subscriptions`. Use the same access token and local
+settings as for reservations. The API takes the student ID from the token.
+
+- `GET /api/subscriptions` returns the student's `modelIds` array.
+- `PUT /api/subscriptions/{modelId}` subscribes to a catalogue model.
+  An unknown model returns 404.
+- `DELETE /api/subscriptions/{modelId}` removes that subscription.
+
+PUT and DELETE need no body and return 204 even on repeat requests.
+Subscriptions are stored in the campus partition of `loan-state`.
+Email delivery is not connected yet.
 
 ## Testing
 
