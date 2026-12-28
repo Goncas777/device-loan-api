@@ -46,11 +46,12 @@ export function buildReservationBatch(
 
 type VersionedItem = { id: string; _etag: string };
 
-export function buildCancellationBatch(
+export function buildReleaseBatch(
   reservation: VersionedItem,
   device: VersionedItem,
   marker: VersionedItem,
-  cancelledAt: string,
+  status: "cancelled" | "expired",
+  releasedAt: string,
 ): OperationInput[] {
   return [
     {
@@ -59,8 +60,8 @@ export function buildCancellationBatch(
       ifMatch: reservation._etag,
       resourceBody: {
         operations: [
-          { op: "set", path: "/status", value: "cancelled" },
-          { op: "set", path: "/cancelledAt", value: cancelledAt },
+          { op: "set", path: "/status", value: status },
+          { op: "set", path: status === "cancelled" ? "/cancelledAt" : "/expiredAt", value: releasedAt },
         ],
       },
     },

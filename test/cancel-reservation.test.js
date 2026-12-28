@@ -131,3 +131,76 @@ test("the owner receives 409 if the reservation has expired", async () => {
 
   assert.equal(response.status, 409);
 });
+
+const { expireReservations } = require("../dist/src/reservations/expire-reservations");
+const deadline = new Date("2026-12-27T10:00:00.000Z");
+
+function expiryFixture() {
+  const fixture = cancellationFixture();
+  const { container, reservation } = fixture;
+  reservation.expiresAt = deadline.toISOString();
+  const candidates = [{ id: reservation.id, studentId }];
+  container.items.query = (statement, options) => {
+    assert.equal(options.partitionKey, "test-pool");
+    assert.match(statement.query, /c.status = "reserved"/);
+    assert.match(statement.query, /c.expiresAt <= @now/);
+    assert.equal(statement.parameters[0].value, deadline.toISOString());
+    return { fetchAll: async () => ({ resources: candidates }) };
+  };
+  const expire = () => expireReservations(container, "test-pool", deadline);
+  return { ...fixture, expire, candidates };
+}
+
+test("expiry releases the device and student together at the collection deadline", async () => {
+  const { expire, container, reservation, device, marker } = expiryFixture();
+  container.items.batch = async (operations, pool) => {
+    assert.equal(pool, "test-pool");
+    const [booking, release, guard, remove] = operations;
+    assert.equal(booking.id, reservation.id);
+    assert.equal(booking.ifMatch, reservation._etag);
+    assert.deepEqual(booking.resourceBody.operations, [
+      { op: "set", path: "/status", value: "expired" },
+      { op: "set", path: "/expiredAt", value: deadline.toISOString() },
+    ]);
+    assert.equal(release.id, device.id);
+    assert.equal(release.ifMatch, device._etag);
+    assert.equal(release.resourceBody.operations[0].value, "available");
+    assert.equal(guard.id, marker.id);
+    assert.equal(guard.ifMatch, marker._etag);
+    assert.deepEqual(remove, { operationType: "Delete", id: marker.id });
+    reservation.status = "expired";
+    return { result: operations.map(() => ({ statusCode: 200 })) };
+  };
+  assert.deepEqual(await expire(), { expired: 1, skipped: 0 });
+  assert.deepEqual(await expire(), { expired: 0, skipped: 1 });
+});
+
+test("expiry rechecks deadlines and ignores collected and closed reservations", async () => {
+  const { reservation, expire } = expiryFixture();
+  for (const status of ["collected", "cancelled", "returned", "expired"]) {
+    reservation.status = status;
+    assert.equal((await expire()).skipped, 1);
+  }
+  reservation.status = "reserved";
+  for (const expiresAt of [new Date(deadline.getTime() + 1).toISOString(), "invalid"]) {
+    reservation.expiresAt = expiresAt;
+    assert.equal((await expire()).skipped, 1);
+  }
+});
+
+test("expiry cannot release a newer reservation or a device already on loan", async () => {
+  const { marker, device, reservation, expire } = expiryFixture();
+  marker.reservationId = "new-booking";
+  assert.equal((await expire()).skipped, 1);
+  marker.reservationId = reservation.id;
+  device.status = "on-loan";
+  assert.equal((await expire()).skipped, 1);
+});
+
+test("a concurrent change aborts expiry without overwriting the new state", async () => {
+  const { container, expire } = expiryFixture();
+  container.items.batch = async () => ({
+    result: [412, 424, 424, 424].map(statusCode => ({ statusCode })),
+  });
+  assert.deepEqual(await expire(), { expired: 0, skipped: 1 });
+});

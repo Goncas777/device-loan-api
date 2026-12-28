@@ -125,8 +125,8 @@ curl -i -X POST 'http://localhost:7071/api/reservations/<reservation-id>/cancel'
 -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 At any time, each student may have one active reservation (or loan). Reservations
-expire after 48 hours. Automatic release of uncollected devices remains to be implemented. So an old
-reservation may prevent a student making a new reservation. When a device
+expire after 48 hours. Enable the expiry timer below to release uncollected
+devices and allow students to book again. When a device
 is collected, a new 48 hour loan is initiated. Overdue devices remain
 unavailable until staff mark them as returned.
 If modelId is missing, blank or not a string, a 400 response code is
@@ -134,6 +134,20 @@ returned. An unknown modelId returns 409. Similarly, if there is a reservation c
 made to alter a reservation’s state incorrectly then a 409 code is given.
 Ensure that you have launched the API host (with RESERVATIONS_LOCAL_TEST=1)
 if any of the reservation API endpoints return a 503 error.
+
+## Automatic reservation expiry
+
+Set `RESERVATION_EXPIRY_POOL_ID` in the Function App settings or the
+`Values` section of local.settings.json and restart the API. Leave it
+unset to keep the timer off. For local testing, use a separate test
+partition and start Azurite if using `UseDevelopmentStorage=true`.
+
+Every minute the timer checks the configured partition for uncollected
+reservations past their 48-hour deadline. It marks each one as expired,
+makes the device available and frees the student's booking slot in one
+Cosmos DB transaction. It leaves collected devices on loan until returned.
+Setting the value to `main-campus` enables writes to the catalogue's
+partition independently of the local HTTP reservation switch.
 
 ## Availability subscriptions
 
