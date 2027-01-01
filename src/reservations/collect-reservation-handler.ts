@@ -1,3 +1,4 @@
+import type { LoanResponse } from "../loan-events";
 import type { HttpRequest, HttpResponseInit } from "@azure/functions";
 import type { Container } from "@azure/cosmos";
 import { requireAccess } from "../auth/require-access";
@@ -9,7 +10,7 @@ export async function handleCollectReservation(
   authenticate: ReturnType<typeof createRequestAuthenticator>,
   getState: () => { container: Container } | HttpResponseInit,
   poolId: string,
-): Promise<HttpResponseInit> {
+): Promise<LoanResponse> {
   const access = await requireAccess(request, authenticate, "staff", "collect:devices");
   if (!("userId" in access)) {
     return access;
@@ -36,5 +37,5 @@ export async function handleCollectReservation(
     };
   }
 
-  return { status: 204 };
+  return { status: 204, loan: result.loan };
 }

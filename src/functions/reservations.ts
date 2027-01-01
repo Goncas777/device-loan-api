@@ -1,3 +1,4 @@
+import { withLoanEvent } from "../loan-events";
 import { app, type InvocationContext } from "@azure/functions";
 import { handleCreateReservation } from "../reservations/create-reservation-handler";
 import { getCosmosDatabase } from "../data/cosmos-database";
@@ -76,16 +77,18 @@ app.http("collectReservation", {
   methods: ["POST"],
   route: "reservations/{id:guid}/collect",
   authLevel: "anonymous",
-  handler: (request, context) =>
+  ...withLoanEvent(poolId, (request, context) =>
     handleCollectReservation(request, authenticate, () => getLocalLoanState(context), poolId),
+  ),
 });
 
 app.http("returnReservation", {
   methods: ["POST"],
   route: "reservations/{id:guid}/return",
   authLevel: "anonymous",
-  handler: (request, context) =>
+  ...withLoanEvent(poolId, (request, context) =>
     handleReturnReservation(request, authenticate, () => getLocalLoanState(context), poolId),
+  ),
 });
 
 app.http("studentSubscriptions", {

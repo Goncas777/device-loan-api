@@ -97,5 +97,8 @@ export async function collectReservation(
     throw error;
   }
 
-  return { outcome: "collected" } as const;
+  return {
+    outcome: "collected",
+    loan: { type: "collected", studentId, deviceId, modelId, collectedAt: collectedAt.toISOString(), dueAt: dueAt.toISOString() },
+  } as const;
 }

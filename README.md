@@ -44,6 +44,11 @@ endpoint should return ‘{"status":"ok"}’.
 curl -i http://localhost:7071/api/health
 ```
 
+When running with the web app, use `make start` instead of the command above.
+It builds the API and enables reservations on the Docker network set up in
+the web README. Run `make test` in a second terminal once the host is ready.
+Use `make install` for `npm ci` and `make build` to compile without starting.
+
 ## Auth0 setup
 
 Before starting the host, replace the example domain in `local.settings.json`

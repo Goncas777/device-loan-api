@@ -88,5 +88,8 @@ export async function returnReservation(
     throw error;
   }
 
-  return { outcome: "returned" } as const;
+  return {
+    outcome: "returned",
+    loan: { type: "returned", studentId, deviceId, modelId, returnedAt },
+  } as const;
 }
