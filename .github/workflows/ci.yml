@@ -1,4 +1,4 @@
-name: API CI
+name: API CI/CD
 
 on:
   push:
@@ -40,3 +40,70 @@ jobs:
           fi
 
           npm test
+      - name: Package the tested build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+          zip -qr "$RUNNER_TEMP/function.zip" host.json package.json package-lock.json dist/src node_modules -x '*.map'
+      - name: Store deployment package
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: function-package
+          path: ${{ runner.temp }}/function.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy-test:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: Test
+    concurrency:
+      group: device-loan-api-test
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZURE_FUNCTIONAPP_NAME: ${{ vars.AZURE_FUNCTIONAPP_NAME }}
+      AZURE_CORE_OUTPUT: none
+    steps:
+      - name: Download the tested package
+        uses: actions/download-artifact@v8
+        with:
+          name: function-package
+          path: ${{ runner.temp }}/function-package
+      - name: Sign in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Require mock mode in Test
+        run: |
+          mode=$(az functionapp config appsettings list -g "$AZURE_RESOURCE_GROUP" -n "$AZURE_FUNCTIONAPP_NAME" \
+            --query "[?name=='EMAIL_MODE'].value" --output tsv)
+          if [[ "$mode" != mock ]]; then
+            echo "::error::Set EMAIL_MODE to mock in the Test Function App."
+            exit 1
+          fi
+      - name: Publish to Flex Consumption
+        run: |
+          az functionapp deployment source config-zip -g "$AZURE_RESOURCE_GROUP" -n "$AZURE_FUNCTIONAPP_NAME" \
+            --src "$RUNNER_TEMP/function-package/function.zip" --build-remote false --timeout 420 --output none
+      - name: Verify the deployed service
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 20 \
+            "https://$AZURE_FUNCTIONAPP_NAME.azurewebsites.net/api/health" | jq -e '.status == "ok"' >/dev/null
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 20 \
+            "https://$AZURE_FUNCTIONAPP_NAME.azurewebsites.net/api/models" | jq -e '.models | type == "array" and length > 0' >/dev/null
+          status=$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' \
+            "https://$AZURE_FUNCTIONAPP_NAME.azurewebsites.net/api/reservations/me")
+          test "$status" = 401
+          mode=$(az functionapp config appsettings list -g "$AZURE_RESOURCE_GROUP" -n "$AZURE_FUNCTIONAPP_NAME" \
+            --query "[?name=='EMAIL_MODE'].value" --output tsv)
+          test "$mode" = mock
