@@ -49,6 +49,20 @@ It builds the API and enables reservations on the Docker network set up in
 the web README. Run `make test` in a second terminal once the host is ready.
 Use `make install` for `npm ci` and `make build` to compile without starting.
 
+## Azure configuration
+
+On Azure, set `COSMOS_ENDPOINT`, `COSMOS_DATABASE` and `AZURE_CLIENT_ID`
+to select the Cosmos database and the app's user-assigned managed identity.
+Give it Cosmos data plane access to read models and update loan state.
+The reservation routes are available in Azure with the same Auth0 role and
+permission checks. The local reservation flag is only needed locally.
+
+To publish to the queue with managed identity, configure
+`LOAN_QUEUE_STORAGE__queueServiceUri`, `LOAN_QUEUE_STORAGE__credential`
+(set to `managedidentity`) and `LOAN_QUEUE_STORAGE__clientId`.
+Give the API identity permission to send to `device-loan-events`.
+For Azurite, use `LOAN_QUEUE_STORAGE` with the local connection string.
+
 ## Auth0 setup
 
 Before starting the host, replace the example domain in `local.settings.json`

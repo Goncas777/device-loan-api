@@ -1,7 +1,7 @@
 import { withLoanEvent } from "../loan-events";
 import { app, type InvocationContext } from "@azure/functions";
 import { handleCreateReservation } from "../reservations/create-reservation-handler";
-import { getCosmosDatabase } from "../data/cosmos-database";
+import { getCosmosDatabase, isAzureHost } from "../data/cosmos-database";
 import { handleCancelReservation } from "../reservations/cancel-reservation-handler";
 import { handleCollectReservation } from "../reservations/collect-reservation-handler";
 import { handleReturnReservation } from "../reservations/return-reservation-handler";
@@ -12,13 +12,12 @@ import { handleSubscriptions } from "../subscriptions/handler";
 
 const poolId = "main-campus";
 
-function getLocalLoanState(context: InvocationContext) {
-  const enabled =
+function getLoanState(context: InvocationContext) {
+  const localTestEnabled =
     process.env.AZURE_FUNCTIONS_ENVIRONMENT === "Development" &&
-    process.env.RESERVATIONS_LOCAL_TEST === "1" &&
-    !process.env.WEBSITE_INSTANCE_ID;
+    process.env.RESERVATIONS_LOCAL_TEST === "1";
 
-  if (!enabled) {
+  if (!isAzureHost() && !localTestEnabled) {
     return {
       status: 503,
       jsonBody: { error: "Local reservation test is disabled" },
@@ -27,7 +26,7 @@ function getLocalLoanState(context: InvocationContext) {
 
   const database = getCosmosDatabase();
   if (!database) {
-    context.error("COSMOS_ENDPOINT or COSMOS_DATABASE is missing.");
+    context.error("Cosmos DB connection is not configured.");
     return {
       status: 500,
       jsonBody: { error: "Reservation service unavailable" },
@@ -46,7 +45,7 @@ app.http("reservations", {
   methods: ["POST"],
   authLevel: "anonymous",
   handler: (request, context) =>
-    handleCreateReservation(request, authenticate, () => getLocalLoanState(context), poolId, context),
+    handleCreateReservation(request, authenticate, () => getLoanState(context), poolId, context),
 });
 
 app.http("staffHistory", {
@@ -54,7 +53,7 @@ app.http("staffHistory", {
   route: "reservations",
   authLevel: "anonymous",
   handler: (request, context) =>
-    handleStaffHistory(request, authenticate, () => getLocalLoanState(context), poolId),
+    handleStaffHistory(request, authenticate, () => getLoanState(context), poolId),
 });
 
 app.http("studentHistory", {
@@ -62,7 +61,7 @@ app.http("studentHistory", {
   route: "reservations/me",
   authLevel: "anonymous",
   handler: (request, context) =>
-    handleStudentHistory(request, authenticate, () => getLocalLoanState(context), poolId),
+    handleStudentHistory(request, authenticate, () => getLoanState(context), poolId),
 });
 
 app.http("cancelReservation", {
@@ -70,7 +69,7 @@ app.http("cancelReservation", {
   route: "reservations/{id:guid}/cancel",
   authLevel: "anonymous",
   handler: (request, context) =>
-    handleCancelReservation(request, authenticate, () => getLocalLoanState(context), poolId),
+    handleCancelReservation(request, authenticate, () => getLoanState(context), poolId),
 });
 
 app.http("collectReservation", {
@@ -78,7 +77,7 @@ app.http("collectReservation", {
   route: "reservations/{id:guid}/collect",
   authLevel: "anonymous",
   ...withLoanEvent(poolId, (request, context) =>
-    handleCollectReservation(request, authenticate, () => getLocalLoanState(context), poolId),
+    handleCollectReservation(request, authenticate, () => getLoanState(context), poolId),
   ),
 });
 
@@ -87,7 +86,7 @@ app.http("returnReservation", {
   route: "reservations/{id:guid}/return",
   authLevel: "anonymous",
   ...withLoanEvent(poolId, (request, context) =>
-    handleReturnReservation(request, authenticate, () => getLocalLoanState(context), poolId),
+    handleReturnReservation(request, authenticate, () => getLoanState(context), poolId),
   ),
 });
 
@@ -96,7 +95,7 @@ app.http("studentSubscriptions", {
   route: "subscriptions",
   authLevel: "anonymous",
   handler: (request, context) =>
-    handleSubscriptions(request, authenticate, () => getLocalLoanState(context), poolId),
+    handleSubscriptions(request, authenticate, () => getLoanState(context), poolId),
 });
 
 app.http("modelSubscription", {
@@ -104,5 +103,5 @@ app.http("modelSubscription", {
   route: "subscriptions/{modelId}",
   authLevel: "anonymous",
   handler: (request, context) =>
-    handleSubscriptions(request, authenticate, () => getLocalLoanState(context), poolId),
+    handleSubscriptions(request, authenticate, () => getLoanState(context), poolId),
 });

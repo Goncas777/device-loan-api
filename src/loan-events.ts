@@ -16,7 +16,7 @@ export function withLoanEvent(
   poolId: string,
   handler: (request: HttpRequest, context: InvocationContext) => Promise<LoanResponse>,
 ) {
-  const queue = process.env.LOAN_QUEUE_STORAGE
+  const queue = process.env.LOAN_QUEUE_STORAGE || process.env.LOAN_QUEUE_STORAGE__queueServiceUri
     ? output.storageQueue({ queueName: "device-loan-events", connection: "LOAN_QUEUE_STORAGE" })
     : undefined;
 
